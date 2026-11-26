@@ -26,3 +26,13 @@ Install dependencies:
     python pipeline.py
 
 The initial pipeline stub confirms that the project environment is ready.
+
+## Team Role Split
+| Module | Lead | Support / Collaborator |
+| :--- | :--- | :--- |
+| **Loader** | Adebola Bakare | — |
+| **Checks** | Adebola Bakare | — |
+| **Warehouse** | Anubha Chaturvedi *(TBC)* | Team |
+| **Measures** | Swetha R | Folorunso Habeebullahi Taye |
+| **Dashboard** | Swetha R | — |
+| **Report** | Folorunso Habeebullahi Taye | Swetha R |
