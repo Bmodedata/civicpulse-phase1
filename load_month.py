@@ -1,17 +1,20 @@
 import os
+import sys
 import time
 from datetime import datetime
+from pathlib import Path
 import pandas as pd
 import duckdb
 
-BASE_DIR = r"D:\LogicVeda\CIVICPULSE_CODE"
-RAW_DIR = r"D:\LogicVeda"
-DB_PATH = os.path.join(BASE_DIR, "civicpulse.duckdb")
-LOG_PATH = os.path.join(BASE_DIR, "run_log.csv")
-REJECTS_SUMMARY_PATH = os.path.join(BASE_DIR, "rejects_summary.csv")
+# Portable paths so any teammate can run against the shared civicpulse.duckdb
+CODE_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = CODE_DIR.parent
+RAW_DIR = Path(os.getenv("CIVICPULSE_RAW_DIR", PROJECT_ROOT))
+DB_PATH = Path(os.getenv("CIVICPULSE_DB_PATH", PROJECT_ROOT / "civicpulse.duckdb"))
+LOG_PATH = CODE_DIR / "run_log.csv"
+REJECTS_SUMMARY_PATH = CODE_DIR / "rejects_summary.csv"
 
-# Your 3 assigned files (out of 12 split across 4 team members)
-ASSIGNED_FILES = [
+DEFAULT_FILES = [
     "VUVL_dockets_2025_11.csv",
     "VUVL_dockets_2025_12.csv",
     "VUVL_dockets_2026_01.csv",
@@ -22,6 +25,7 @@ VALID_SUBDIVISIONS = {
     "SADAR", "MAHAL", "MANEWADA", "TRIMURTI NAGAR", "UMRED",
     "HINGNA", "BUTIBORI", "KATOL", "KAMPTEE", "UNALLOCATED"
 }
+
 
 def standardize_nature(val: str) -> str:
     u = val.upper().strip()
@@ -39,6 +43,7 @@ def standardize_nature(val: str) -> str:
         return "Street Light"
     return val.strip()
 
+
 def standardize_subdivision(val: str) -> str:
     u = val.upper().strip()
     if u == "":
@@ -50,6 +55,7 @@ def standardize_subdivision(val: str) -> str:
     if "KAMPT" in u:
         return "Kamptee"
     return u.title()
+
 
 def parse_mixed_timestamp(series: pd.Series) -> pd.Series:
     formats = [
@@ -67,18 +73,25 @@ def parse_mixed_timestamp(series: pd.Series) -> pd.Series:
         parsed.loc[mask] = pd.to_datetime(series.loc[mask].str.strip(), format=fmt, errors="coerce")
     return parsed
 
+
+def resolve_csv_path(csv_filename: str) -> Path:
+    for candidate in [Path(csv_filename), RAW_DIR / csv_filename, PROJECT_ROOT / csv_filename, CODE_DIR / csv_filename]:
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(f"Could not find {csv_filename} in {RAW_DIR}, {PROJECT_ROOT}, or {CODE_DIR}")
+
+
 def process_file(csv_filename: str, con: duckdb.DuckDBPyConnection):
     start_time = time.time()
-    csv_path = os.path.join(RAW_DIR, csv_filename)
-    if not os.path.exists(csv_path):
-        csv_path = os.path.join(BASE_DIR, csv_filename)
+    csv_path = resolve_csv_path(csv_filename)
+    source_name = csv_path.name
 
     df = pd.read_csv(csv_path, dtype=str)
     rows_read = len(df)
 
     # 1-based data-row index (excluding CSV header row) and source filename
     df["source_row_num"] = range(1, rows_read + 1)
-    df["source_file"] = csv_filename
+    df["source_file"] = source_name
 
     # 1. Strip PII immediately (Annexure A.3)
     df = df.drop(columns=["CONSUMER_NAME", "CONTACT"], errors="ignore")
@@ -88,17 +101,16 @@ def process_file(csv_filename: str, con: duckdb.DuckDBPyConnection):
         if col in df.columns:
             df[col] = df[col].fillna("").str.strip()
 
-    # 3. Parse timestamps & adjust August 2026 UTC -> IST (+5:30)
+    # 3. Parse timestamps & apply August 2026 UTC -> IST (+05:30) shift
     df["logged_ts"] = parse_mixed_timestamp(df["LOGGED_AT"])
     df["closed_ts"] = parse_mixed_timestamp(df["CLOSED_AT"])
-    if "2026_08" in csv_filename:
+    if "2026_08" in source_name:
         df["logged_ts"] = df["logged_ts"] + pd.Timedelta(hours=5, minutes=30)
         df["closed_ts"] = df["closed_ts"] + pd.Timedelta(hours=5, minutes=30)
 
-    # 4. Run validation checks (never drop or silently fix failing rows)
+    # 4. Run validation checks (never drop or silently alter failing rows)
     reason = pd.Series("", index=df.index)
 
-    # Check missing DOCKET_NO before duplicate check
     reason = reason.mask((reason == "") & (df["DOCKET_NO"] == ""), "ERR_MISSING_DOCKET_NO")
     reason = reason.mask((reason == "") & (df["NATURE"].str.upper() == "TEST"), "EXCL_TEST_ROW")
     reason = reason.mask((reason == "") & df["NATURE"].str.upper().str.contains("BILL|NEW CONN", regex=True), "EXCL_OUT_OF_SCOPE")
@@ -116,41 +128,98 @@ def process_file(csv_filename: str, con: duckdb.DuckDBPyConnection):
 
     df["reason_code"] = reason
 
-    # 5. Consolidate duplicate dockets (within-file AND across previously loaded files)
+    # 5. Order-independent duplicate consolidation (within-file and cross-file)
     tables = [r[0] for r in con.execute("SHOW TABLES").fetchall()]
-    existing_dockets = set()
+    existing_map = {}
     if "clean_dockets" in tables:
-        rows = con.execute(
-            "SELECT DISTINCT DOCKET_NO FROM clean_dockets WHERE source_file != ?",
-            [csv_filename],
+        existing_rows = con.execute(
+            "SELECT DOCKET_NO, logged_ts, closed_ts, STATUS, modes_reported, correction_note "
+            "FROM clean_dockets WHERE source_file != ?",
+            [source_name],
         ).fetchall()
-        existing_dockets = {r[0] for r in rows}
+        existing_map = {
+            r[0]: {
+                "logged_ts": pd.Timestamp(r[1]) if pd.notna(r[1]) else pd.NaT,
+                "closed_ts": pd.Timestamp(r[2]) if pd.notna(r[2]) else pd.NaT,
+                "status": r[3] or "",
+                "modes": r[4] or "",
+                "note": r[5] or "",
+            }
+            for r in existing_rows
+        }
 
-    # Sort by earliest logged_ts so first logged complaint is retained
+    # Sort by earliest logged_ts so the earliest complaint is retained first
     df = df.sort_values(by=["logged_ts", "source_row_num"], na_position="last")
 
-    # Preserve all distinct reporting modes per DOCKET_NO (e.g., "Phone;App")
     valid_mask = df["reason_code"] == ""
-    mode_map = (
+    in_file_modes = (
         df[valid_mask]
         .groupby("DOCKET_NO")["MODE"]
-        .apply(lambda s: ";".join(dict.fromkeys([m for m in s if m])))
+        .apply(lambda s: list(dict.fromkeys([m for m in s if m])))
         .to_dict()
+    )
+    in_file_best_closed = (
+        df[valid_mask & df["closed_ts"].notna()]
+        .groupby("DOCKET_NO")[["closed_ts", "STATUS"]]
+        .first()
+        .to_dict("index")
     )
 
     is_in_file_dup = valid_mask & (df["DOCKET_NO"] != "") & df.duplicated(subset=["DOCKET_NO"], keep="first")
-    is_cross_file_dup = valid_mask & df["DOCKET_NO"].isin(existing_dockets)
-    df["reason_code"] = df["reason_code"].mask(is_in_file_dup | is_cross_file_dup, "WARN_DUPLICATE_DOCKET")
+    df["reason_code"] = df["reason_code"].mask(is_in_file_dup, "WARN_DUPLICATE_DOCKET")
+
+    # Apply best available closed_ts to the retained within-file row if a duplicate carried closure info
+    for idx, row in df[df["reason_code"] == ""].iterrows():
+        dno = row["DOCKET_NO"]
+        if pd.isna(row["closed_ts"]) and dno in in_file_best_closed:
+            df.at[idx, "closed_ts"] = in_file_best_closed[dno]["closed_ts"]
+            df.at[idx, "STATUS"] = in_file_best_closed[dno]["STATUS"]
+
+    # Resolve cross-file duplicates regardless of file load order
+    dockets_to_replace_in_db = []
+    cross_file_updates = []
+
+    for idx, row in df[df["reason_code"] == ""].iterrows():
+        dno = row["DOCKET_NO"]
+        if dno in existing_map:
+            ex = existing_map[dno]
+            combined_modes = ";".join(
+                dict.fromkeys([m for m in ex["modes"].split(";") if m] + in_file_modes.get(dno, []))
+            )
+            best_closed = row["closed_ts"] if pd.notna(row["closed_ts"]) else ex["closed_ts"]
+            best_status = row["STATUS"] if pd.notna(row["closed_ts"]) else ex["status"]
+
+            if pd.notna(row["logged_ts"]) and (pd.isna(ex["logged_ts"]) or row["logged_ts"] < ex["logged_ts"]):
+                dockets_to_replace_in_db.append(dno)
+                in_file_modes[dno] = combined_modes.split(";")
+                df.at[idx, "closed_ts"] = best_closed
+                df.at[idx, "STATUS"] = best_status
+            else:
+                df.at[idx, "reason_code"] = "WARN_DUPLICATE_DOCKET"
+                new_note = ";".join(dict.fromkeys([n for n in ex["note"].split(";") if n] + ["MERGED_DUPLICATE_MODES"]))
+                cross_file_updates.append((combined_modes, best_closed if pd.notna(best_closed) else None, best_status, new_note, dno))
+
+    if dockets_to_replace_in_db:
+        placeholders = ",".join(["?"] * len(dockets_to_replace_in_db))
+        con.execute(f"DELETE FROM clean_dockets WHERE DOCKET_NO IN ({placeholders})", dockets_to_replace_in_db)
+
+    for combined_modes, best_closed, best_status, new_note, dno in cross_file_updates:
+        con.execute(
+            "UPDATE clean_dockets SET modes_reported = ?, closed_ts = ?, STATUS = ?, correction_note = ? WHERE DOCKET_NO = ?",
+            [combined_modes, best_closed, best_status, new_note, dno],
+        )
 
     # Restore original CSV row order
     df = df.sort_values(by="source_row_num").reset_index(drop=True)
 
-    # 6. Split into rejects table (untouched raw fields + source_row_num) vs. clean_dockets
+    # 6. Split into rejects table (untouched non-PII raw fields + source_row_num) vs. clean_dockets
     rejects_df = df[df["reason_code"] != ""].copy()
     clean_df = df[df["reason_code"] == ""].copy()
 
     # 7. Record stated corrections & consolidated modes on clean_dockets
-    clean_df["modes_reported"] = clean_df["DOCKET_NO"].map(mode_map).fillna(clean_df["MODE"])
+    clean_df["modes_reported"] = clean_df["DOCKET_NO"].map(
+        lambda d: ";".join(in_file_modes.get(d, []))
+    ).replace("", pd.NA).fillna(clean_df["MODE"])
     clean_df["nature_clean"] = clean_df["NATURE"].apply(standardize_nature)
     clean_df["subdivision_clean"] = clean_df["SUBDIVISION"].apply(standardize_subdivision)
 
@@ -163,7 +232,7 @@ def process_file(csv_filename: str, con: duckdb.DuckDBPyConnection):
             notes.append("FIX_SUBDIV_SPELLING")
         if row["NATURE"] != row["nature_clean"]:
             notes.append("FIX_NATURE_SPELLING")
-        if "2026_08" in csv_filename and (pd.notna(row["logged_ts"]) or pd.notna(row["closed_ts"])):
+        if "2026_08" in source_name and (pd.notna(row["logged_ts"]) or pd.notna(row["closed_ts"])):
             notes.append("FIX_UTC_TO_IST")
         if ";" in str(row["modes_reported"]):
             notes.append("MERGED_DUPLICATE_MODES")
@@ -172,15 +241,15 @@ def process_file(csv_filename: str, con: duckdb.DuckDBPyConnection):
 
     clean_df["is_batch_closed"] = clean_df["closed_ts"].dt.strftime("%H:%M:%S").isin(["08:00:00", "16:00:00", "00:00:00"])
 
-    # 8. Idempotent load: NEVER drop tables; only replace rows for this specific source_file
+    # 8. Idempotent load: preserve prior months; only replace rows for this source_file
     if "clean_dockets" in tables:
-        con.execute("DELETE FROM clean_dockets WHERE source_file = ?", [csv_filename])
+        con.execute("DELETE FROM clean_dockets WHERE source_file = ?", [source_name])
         con.execute("INSERT INTO clean_dockets SELECT * FROM clean_df")
     else:
         con.execute("CREATE TABLE clean_dockets AS SELECT * FROM clean_df")
 
     if "rejects" in tables:
-        con.execute("DELETE FROM rejects WHERE source_file = ?", [csv_filename])
+        con.execute("DELETE FROM rejects WHERE source_file = ?", [source_name])
         con.execute("INSERT INTO rejects SELECT * FROM rejects_df")
     else:
         con.execute("CREATE TABLE rejects AS SELECT * FROM rejects_df")
@@ -193,14 +262,25 @@ def process_file(csv_filename: str, con: duckdb.DuckDBPyConnection):
 
     con.execute(
         "INSERT INTO run_log VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [datetime.now(), csv_filename, rows_read, rows_loaded, rows_corrected, rows_set_aside, elapsed],
+        [datetime.now(), source_name, rows_read, rows_loaded, rows_corrected, rows_set_aside, elapsed],
     )
-    print(f"[{csv_filename}] Read: {rows_read} | Loaded: {rows_loaded} (Corrected: {rows_corrected}) | Set Aside: {rows_set_aside}")
+    print(f"[{source_name}] Read: {rows_read} | Loaded: {rows_loaded} (Corrected: {rows_corrected}) | Set Aside: {rows_set_aside}")
+
+
+def verify_repeat_load(test_file: str, con: duckdb.DuckDBPyConnection):
+    before_clean = con.execute("SELECT COUNT(*) FROM clean_dockets").fetchone()[0]
+    before_rejects = con.execute("SELECT COUNT(*) FROM rejects").fetchone()[0]
+    process_file(test_file, con)
+    after_clean = con.execute("SELECT COUNT(*) FROM clean_dockets").fetchone()[0]
+    after_rejects = con.execute("SELECT COUNT(*) FROM rejects").fetchone()[0]
+    assert before_clean == after_clean and before_rejects == after_rejects, "Repeat-load count mismatch!"
+    print(f"[REPEAT-LOAD PASS] {test_file}: clean_dockets ({before_clean} -> {after_clean}), rejects ({before_rejects} -> {after_rejects})")
+
 
 def main():
-    con = duckdb.connect(DB_PATH)
+    files_to_load = sys.argv[1:] if len(sys.argv) > 1 else DEFAULT_FILES
+    con = duckdb.connect(str(DB_PATH))
 
-    # Preserve existing tables and run history across runs
     con.execute("""
         CREATE TABLE IF NOT EXISTS run_log (
             run_timestamp TIMESTAMP,
@@ -213,8 +293,10 @@ def main():
         )
     """)
 
-    for fname in ASSIGNED_FILES:
+    for fname in files_to_load:
         process_file(fname, con)
+
+    verify_repeat_load(files_to_load[0], con)
 
     con.execute(f"COPY run_log TO '{LOG_PATH}' (HEADER, DELIMITER ',')")
     con.execute(f"""
@@ -226,10 +308,6 @@ def main():
         ) TO '{REJECTS_SUMMARY_PATH}' (HEADER, DELIMITER ',')
     """)
 
-    print("\n=== CURRENT DATABASE TOTALS ===")
-    print("clean_dockets total rows:", con.execute("SELECT COUNT(*) FROM clean_dockets").fetchone()[0])
-    print("rejects total rows:", con.execute("SELECT COUNT(*) FROM rejects").fetchone()[0])
-    print("run_log entries:", con.execute("SELECT COUNT(*) FROM run_log").fetchone()[0])
 
 if __name__ == "__main__":
     main()
