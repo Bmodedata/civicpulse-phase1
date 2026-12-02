@@ -38,3 +38,32 @@ The initial pipeline stub confirms that the project environment is ready.
 | **Dashboard** | Swetha R | — | Builds the fast, interactive Streamlit web dashboard featuring date, category, and subdivision filters, ranked subdivision performance tables, daily/backlog trends, and automated Weekly Docket Position and Monthly SoP report views. |
 | **Report** | Folorunso Habeebullahi Taye | Swetha R | Compiles the executive findings report (up to 6 charts and 3 recommendations) directly answering whether rural consumers wait longer than the standard allows, in which subdivisions, and whether the urban–rural gap is widening. |
 
+
+
+## Week 2 – Ingestion and Validation Work Plan (1–7 December 2026)
+
+Week 2 focuses on validating the monthly ingestion process, preserving rejected records, ensuring repeat-load safety, and preparing the pipeline for all twelve monthly files.
+
+### Task sequence and ownership
+
+| Sequence | Owner | Responsibility | Expected outcome |
+|---|---|---|---|
+| 1 | Swetha | Load one monthly file end-to-end and produce a run log | Verified first-month ingestion |
+| 2 | Adebola | Define validation rules and reason codes; implement the rejects process and document the technical design | Rejected records preserved with reasons and row-count reconciliation |
+| 3 | Anubha | Perform repeat-load testing using the same monthly file | Repeated loading does not change the resulting data counts |
+| 4 | Habeeb, working with the team | Load all twelve monthly files without duplicates | Complete monthly ingestion |
+
+### Working approach
+
+Tasks will be completed sequentially. Each task must be completed and reviewed before the next task begins.
+
+The repository maintainer coordinates integration, reviews contributions, maintains documentation and ensures that the loader, validation process and warehouse remain consistent.
+
+### Week 2 acceptance checks
+
+- Every source row is accounted for as loaded, loaded with a stated correction, or set aside with a reason.
+- Names and phone numbers do not appear outside the raw source files.
+- Repeat loading the same month does not change the resulting data counts.
+- Source files remain unchanged.
+- Row counts reconcile at each ingestion stage.
+- All twelve monthly files can subsequently be loaded without duplicates.
