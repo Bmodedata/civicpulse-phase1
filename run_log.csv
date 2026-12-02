@@ -1,2 +1,4 @@
-run_timestamp,file_name,rows_read,rows_loaded,rows_set_aside,time_taken_sec
-2026-12-01 13:00:22.222444,VUVL_dockets_2025_11.csv,2356,1878,478,0.571
+run_timestamp,file_name,rows_read,rows_loaded,rows_corrected,rows_set_aside,time_taken_sec
+2026-12-02 15:59:17.809754,VUVL_dockets_2025_11.csv,2356,1878,1873,478,1.226
+2026-12-02 15:59:18.551645,VUVL_dockets_2025_12.csv,2198,1752,1749,446,0.734
+2026-12-02 15:59:19.266846,VUVL_dockets_2026_01.csv,2381,1910,1908,471,0.71
