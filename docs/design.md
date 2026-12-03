@@ -189,3 +189,30 @@ The combined output contained 2,356 records with 2,356 distinct source-row refer
 This confirms that every November source row is represented exactly once across the clean and rejected outputs.
 
 This verification applies to November 2025 only.
+
+
+## 14. Controlled Invalid-Timestamp Reject Test
+
+A one-row synthetic CSV was created in a temporary test folder using a valid November complaint as the source. Only its LOGGED_AT value was changed to the invalid value NOT_A_REAL_DATE. The original monthly CSV was not modified.
+
+| Check | Result |
+|---|---:|
+| Rows read | 1 |
+| Rows loaded | 0 |
+| Rows rejected | 1 |
+| Clean records in test database | 0 |
+| Rejected records in test database | 1 |
+| Accounted rows | 1 |
+
+The rejects table was queried directly and returned:
+
+| Field | Result |
+|---|---|
+| DOCKET_NO | VU101044 |
+| reason_code | ERR_UNPARSEABLE_TS |
+| source_file | reject_test.csv |
+| source_row_num | 1 |
+
+This confirms that a record with an unparseable logging timestamp is preserved in the rejects table with its reason code and source traceability, rather than silently dropped or loaded as a clean record.
+
+The test used a separate temporary database and input file. It did not alter the original raw data or November review database.
