@@ -172,3 +172,20 @@ All rejected records retained their source filename, source row number and reaso
 The rejection breakdown was also verified by source file and reason code. All 474 records belonged to VUVL_dockets_2025_11.csv.
 
 This confirms reject traceability for the November test only. The same checks must be performed for the remaining monthly files.
+## 13. November Complete Source-Row Accounting
+
+A final cross-table check was performed to confirm that no original November source row appeared in both clean_dockets and rejects.
+
+| Check | Result |
+|---|---:|
+| Clean records | 1,882 |
+| Rejected records | 474 |
+| Combined records | 2,356 |
+| Distinct source-row references | 2,356 |
+| Cross-table duplicate references | 0 |
+
+The combined output contained 2,356 records with 2,356 distinct source-row references. No source row appeared in both output tables.
+
+This confirms that every November source row is represented exactly once across the clean and rejected outputs.
+
+This verification applies to November 2025 only.
