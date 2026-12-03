@@ -155,3 +155,20 @@ Post-fix rejection breakdown:
 | **Total** | **474** |
 
 The repeat-load verification also passed. This confirms the November test results after the duplicate-detection correction. It does not, by itself, establish that all twelve monthly files have passed validation.
+
+## 12. November Reject Traceability Verification
+
+The 474 rows set aside during the November 2025 test were checked for source traceability.
+
+| Check | Result |
+|---|---:|
+| Total rejected rows | 474 |
+| Missing source filename | 0 |
+| Missing source row number | 0 |
+| Missing reason code | 0 |
+
+All rejected records retained their source filename, source row number and reason code.
+
+The rejection breakdown was also verified by source file and reason code. All 474 records belonged to VUVL_dockets_2025_11.csv.
+
+This confirms reject traceability for the November test only. The same checks must be performed for the remaining monthly files.
