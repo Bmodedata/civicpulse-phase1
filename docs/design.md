@@ -1,0 +1,123 @@
+﻿# CivicPulse Phase 1 — Data Validation and Loading Design
+
+## 1. Purpose
+This document describes the validation, rejection handling, traceability and reconciliation approach for CivicPulse Phase 1.
+
+## 2. Data Sources
+- 12 monthly docket CSV files covering November 2025 to October 2026.
+- One separate target file: VUVL_dockets_targets.csv.
+- Expected monthly source rows: 36,518.
+- Target records: 6.
+
+Original source files must remain unchanged.
+
+## 3. Processing Architecture
+1. Original monthly CSV files.
+2. Swetha's ingestion, validation and cleaning process.
+3. Rejected-record retention and duplicate auditing.
+4. Anubha's analytical warehouse.
+5. Analytics, dashboard, monthly statements and findings.
+
+The warehouse should consume validated records rather than independently reintroducing unvalidated source data.
+
+## 4. Validation and Rejection Handling
+
+Records that fail validation or fall outside the agreed reporting scope are retained in the rejects table with reason codes.
+
+| Reason code | Meaning |
+|---|---|
+| ERR_MISSING_DOCKET_NO | Required docket identifier is missing |
+| ERR_CLOSED_BEFORE_OPEN | Closure timestamp precedes logging timestamp |
+| WARN_DUPLICATE_DOCKET | Duplicate record set aside during duplicate handling |
+| EXCL_OUT_OF_SCOPE | Complaint is outside reporting scope |
+| EXCL_TEST_ROW | Test record excluded from reporting |
+
+Billing and new-connection complaints are examples of out-of-scope records under the current requirements.
+
+## 5. Traceability and Privacy
+
+Rejected records retain:
+- Original non-PII docket fields.
+- source_file: originating CSV filename.
+- source_row_num: original source row number.
+- reason_code: reason the record was set aside.
+- Parsed timestamps where available.
+
+Consumer names and contact numbers must not be retained in clean or rejected analytical records.
+
+Corrections should be traceable through the loader's correction information.
+
+## 6. Duplicate Handling
+
+The same complaint reported through multiple channels must count as one docket.
+
+The loader consolidates reported modes and determines which record is retained in clean_dockets.
+
+Superseded clean records are preserved in duplicate_audit.
+
+A duplicate set aside in rejects must not be counted as a separate complaint in analytical reporting.
+
+Repeat loading must not create additional duplicate records or change previously stored results.
+
+## 7. Row Reconciliation
+
+For each source file:
+
+Rows read = Clean records loaded + Rows set aside.
+
+The duplicate audit contains historical superseded records. It must not automatically be added to clean and rejected counts because this can double-count records.
+
+## 8. November 2025 Verification
+
+Test file: VUVL_dockets_2025_11.csv
+
+| Measure | Result |
+|---|---:|
+| Source rows read | 2,356 |
+| Clean records loaded | 1,878 |
+| Rows set aside | 478 |
+| Duplicate audit records | 0 |
+| Reconciliation | 2,356 |
+| Repeat-load test | PASS |
+
+Reconciliation: 1,878 + 478 = 2,356.
+
+### Rejection breakdown
+
+| Reason code | Records |
+|---|---:|
+| EXCL_OUT_OF_SCOPE | 380 |
+| WARN_DUPLICATE_DOCKET | 74 |
+| ERR_CLOSED_BEFORE_OPEN | 14 |
+| EXCL_TEST_ROW | 10 |
+| Total | 478 |
+
+### Privacy verification
+
+Database inspection confirmed that neither clean_dockets nor rejects contained CONSUMER_NAME or CONTACT columns.
+
+These results apply to the November test only, not all 12 monthly files.
+
+## 9. Outstanding Verification
+
+1. Verify rejection reasons and row reconciliation across all 12 monthly files.
+2. Test duplicate handling across different monthly files and reporting modes.
+3. Verify repeat-load stability for clean records, rejects and duplicate audit.
+4. Confirm historical run logs are preserved during schema changes.
+5. Verify the August UTC-to-IST correction against the source specification.
+6. Confirm warehouse integration uses validated records and excludes PII.
+7. Reconcile category names and subdivision values, including Unallocated.
+8. Confirm official SLA target hours against the approved BRD and client target file.
+
+## 10. Acceptance Principles
+
+- No silent deletion of source records.
+- Original raw files remain unchanged.
+- Every set-aside record has a traceable reason.
+- Personal consumer information is excluded from analytical records.
+- Duplicate complaints are not counted as separate complaints.
+- Repeat ingestion does not create duplicates or lose records.
+- Row reconciliation is demonstrable.
+- The warehouse uses validated data and approved client targets.
+
+Document status: Initial Week 2 design documentation, based on the November 2025 verification and current implementation inspection.
