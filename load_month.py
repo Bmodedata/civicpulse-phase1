@@ -212,8 +212,15 @@ def process_file(
         if pd.notna(best_ts):
             in_file_best_closed[dno] = (best_ts, best_st)
 
-    is_in_file_dup = valid_mask & (df["DOCKET_NO"] != "") & df.duplicated(subset=["DOCKET_NO"], keep="first")
-    df["reason_code"] = df["reason_code"].mask(is_in_file_dup, "WARN_DUPLICATE_DOCKET")
+    eligible_mask = valid_mask & (df["DOCKET_NO"] != "")
+    is_in_file_dup = pd.Series(False, index=df.index)
+    is_in_file_dup.loc[eligible_mask] = (
+        df.loc[eligible_mask]
+        .duplicated(subset=["DOCKET_NO"], keep="first")
+    )
+    df["reason_code"] = df["reason_code"].mask(
+        is_in_file_dup, "WARN_DUPLICATE_DOCKET"
+    )
 
     for idx, row in df[df["reason_code"] == ""].iterrows():
         dno = row["DOCKET_NO"]
