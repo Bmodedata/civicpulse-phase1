@@ -1,4 +1,4 @@
-﻿# CivicPulse Phase 1 — Data Validation and Loading Design
+# CivicPulse Phase 1 — Data Validation and Loading Design
 
 ## 1. Purpose
 This document describes the validation, rejection handling, traceability and reconciliation approach for CivicPulse Phase 1.
@@ -67,7 +67,7 @@ Rows read = Clean records loaded + Rows set aside.
 
 The duplicate audit contains historical superseded records. It must not automatically be added to clean and rejected counts because this can double-count records.
 
-## 8. November 2025 Verification
+## 8. November 2025 Verification — Initial Pre-Fix Test
 
 Test file: VUVL_dockets_2025_11.csv
 
@@ -121,3 +121,37 @@ These results apply to the November test only, not all 12 monthly files.
 - The warehouse uses validated data and approved client targets.
 
 Document status: Initial Week 2 design documentation, based on the November 2025 verification and current implementation inspection.
+
+## 11. November Validation — Post-Fix Verification
+
+Following correction of the in-file duplicate detection logic, the November 2025 file was tested again using the isolated review database.
+
+| Measure | Post-fix result |
+|---|---:|
+| Raw rows read | 2,356 |
+| Clean rows loaded | 1,882 |
+| Rows set aside | 474 |
+| Duplicate audit rows | 0 |
+| Rows accounted for (loaded + set aside) | 2,356 |
+
+The row reconciliation passed: 1,882 + 474 = 2,356.
+
+The duplicate detection correction ensures that excluded TEST rows are not treated as valid prior occurrences when checking for duplicate docket numbers.
+
+Four previously affected valid complaints were verified in `clean_dockets`:
+- VU101044 — No Supply - Area
+- VU101279 — METER
+- VU102504 — NO SUPPLY
+- VU103369 — VOLTAGE
+
+Post-fix rejection breakdown:
+
+| Reason code | Rows |
+|---|---:|
+| ERR_CLOSED_BEFORE_OPEN | 14 |
+| EXCL_OUT_OF_SCOPE | 380 |
+| EXCL_TEST_ROW | 10 |
+| WARN_DUPLICATE_DOCKET | 70 |
+| **Total** | **474** |
+
+The repeat-load verification also passed. This confirms the November test results after the duplicate-detection correction. It does not, by itself, establish that all twelve monthly files have passed validation.
