@@ -1,56 +1,83 @@
-import os
-
-# Configure Git credentials
-!git config --global user.name "Colab Agent"
-!git config --global user.email "agent@colab.google.com"
-
-# Ensure we are in the repository directory
-if os.path.basename(os.getcwd()) != 'civicpulse-phase1' and os.path.exists('civicpulse-phase1'):
-    os.chdir('civicpulse-phase1')
-
-print("Current Directory:", os.getcwd())
-
-# Create tests directory inside repo
-os.makedirs('tests', exist_ok=True)
-
-test_code = """import pytest
+﻿import csv
 import duckdb
-from load_month import process_file
+from load_month import process_file, verify_repeat_load
 
-def test_repeat_load_idempotency():
-    db_path = 'vuvl_warehouse.db'
-    csv_file = '/content/extracted_dockets/VUVL_dockets_2025_11.csv'
-    
-    # Open the connection object and pass it to process_file with record_run=False
-    con = duckdb.connect(db_path)
-    process_file(csv_file, con, record_run=False)
-    
-    clean_count_1 = con.execute("SELECT COUNT(*) FROM clean_dockets").fetchone()[0]
-    reject_count_1 = con.execute("SELECT COUNT(*) FROM rejects").fetchone()[0]
-    print(f"First Run - clean_dockets: {clean_count_1}, rejects: {reject_count_1}")
-    
-    # Run process_file a second time on the same connection
-    process_file(csv_file, con, record_run=False)
-    
-    clean_count_2 = con.execute("SELECT COUNT(*) FROM clean_dockets").fetchone()[0]
-    reject_count_2 = con.execute("SELECT COUNT(*) FROM rejects").fetchone()[0]
-    print(f"Second Run - clean_dockets: {clean_count_2}, rejects: {reject_count_2}")
-    con.close()
-    
-    # Assert counts remain identical
-    assert clean_count_1 == clean_count_2
-    assert reject_count_1 == reject_count_2
-"""
 
-with open('tests/test_repeat_load.py', 'w') as f:
-    f.write(test_code)
+def test_repeat_load_idempotency(tmp_path):
+    csv_file = tmp_path / "repeat_load_test.csv"
+    db_path = tmp_path / "repeat_load_test.duckdb"
 
-# Run pytest to confirm passing test
-print("\nRunning pytest inside repository...")
-!PYTHONPATH=. pytest tests/test_repeat_load.py -s
+    columns = [
+        "DOCKET_NO", "LOGGED_AT", "CLOSED_AT", "NATURE",
+        "SUBDIVISION", "STATUS", "MODE", "FEEDER", "CONS_CAT"
+    ]
 
-# Stage, commit, and push changes
-print("\nStaging and pushing changes to GitHub...")
-!git add tests/test_repeat_load.py
-!git commit --allow-empty -m "Fix test_repeat_load.py to use record_run=False"
-!git push origin main
+    rows = [
+        {
+            "DOCKET_NO": "TEST001",
+            "LOGGED_AT": "2025-11-01 09:00:00",
+            "CLOSED_AT": "",
+            "NATURE": "TEST",
+            "SUBDIVISION": "KATOL",
+            "STATUS": "OPEN",
+            "MODE": "App",
+            "FEEDER": "F-KAT-01",
+            "CONS_CAT": "DOMESTIC",
+        },
+        {
+            "DOCKET_NO": "TEST001",
+            "LOGGED_AT": "2025-11-01 10:00:00",
+            "CLOSED_AT": "",
+            "NATURE": "NO SUPPLY",
+            "SUBDIVISION": "KATOL",
+            "STATUS": "OPEN",
+            "MODE": "Phone",
+            "FEEDER": "F-KAT-01",
+            "CONS_CAT": "DOMESTIC",
+        },
+    ]
+
+    with csv_file.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    con = duckdb.connect(str(db_path))
+
+    try:
+        process_file(str(csv_file), con, record_run=False)
+
+        clean_count = con.execute(
+            "SELECT COUNT(*) FROM clean_dockets"
+        ).fetchone()[0]
+
+        reject_count = con.execute(
+            "SELECT COUNT(*) FROM rejects"
+        ).fetchone()[0]
+
+        assert clean_count == 1
+        assert reject_count == 1
+
+        reason = con.execute(
+            "SELECT reason_code FROM rejects"
+        ).fetchone()[0]
+
+        assert reason == "EXCL_TEST_ROW"
+
+        verify_repeat_load(str(csv_file), con)
+
+        assert con.execute(
+            "SELECT COUNT(*) FROM clean_dockets"
+        ).fetchone()[0] == clean_count
+
+        assert con.execute(
+            "SELECT COUNT(*) FROM rejects"
+        ).fetchone()[0] == reject_count
+
+        tables = [
+            row[0] for row in con.execute("SHOW TABLES").fetchall()
+        ]
+        assert "run_log" not in tables
+
+    finally:
+        con.close()
