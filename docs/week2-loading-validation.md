@@ -49,7 +49,7 @@ The final database totals were:
 |---|---:|
 | clean_dockets | 30,475 |
 | rejects | 6,043 |
-| duplicate_audit | 0 |
+
 | **Total accounted rows** | **36,518** |
 
 The reverse-order test produced the same final row counts as the forward-order test.
