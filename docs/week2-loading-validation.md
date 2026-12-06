@@ -91,3 +91,29 @@ These results provide evidence that the twelve monthly files can be loaded in di
 This report documents the loading and validation tests performed using the existing `load_month.py` script. It does not claim authorship of the loader implementation.
 
 The tests used separate temporary databases. The team's working database and original source CSV files were not intentionally altered.
+## Additional Validation: Full-Content Comparison
+
+Following a clarification request during PR review, an additional full-content comparison was performed between the chronological and reverse chronological loading databases.
+
+The comparison used DuckDB's `EXCEPT ALL` operation in both directions to identify records present in one database but absent from the other. This method accounts for all columns and repeated row occurrences.
+
+### Results
+
+| Table | Forward-only rows | Reverse-only rows | Result |
+|---|---:|---:|---|
+| clean_dockets | 0 | 0 | Full content match |
+| rejects | 0 | 0 | Full content match |
+
+Both tables returned zero differences in both comparison directions, confirming that their complete contents were identical across the two loading orders.
+
+### Duplicate Audit Clarification
+
+Neither database contained a separate `duplicate_audit` table. Duplicate validation was instead performed using a query on `DOCKET_NO` in `clean_dockets`, which returned zero duplicate docket numbers.
+
+### Run Log
+
+The `run_log` table was not included in the full-content comparison because its timestamps and execution durations can naturally differ between loading runs.
+
+### Conclusion
+
+The additional comparison confirmed that chronological and reverse chronological loading produced identical records in both `clean_dockets` and `rejects`, beyond merely producing matching row counts.
