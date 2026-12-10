@@ -1,8 +1,8 @@
 """CivicPulse Phase 1 — VUVL Power Restoration & SLA Streamlit Dashboard (Week 3).
 
-Integrates `measures.py` (PR #6) with `civicpulse.duckdb` (`clean_dockets`,
-`rejects`, `duplicate_audit`), `VUVL_dockets_targets.csv`, `run_log.csv`, and
-`rejects_summary.csv`.
+Integrates `measures.py` (PR #6, merged on `main`) with `civicpulse.duckdb`
+(`clean_dockets`, `rejects`, `duplicate_audit`), `VUVL_dockets_targets.csv`,
+`run_log.csv`, and `rejects_summary.csv`.
 """
 
 from __future__ import annotations
@@ -87,9 +87,20 @@ def load_csv_if_exists(path: Path) -> pd.DataFrame:
     return pd.DataFrame()
 
 
+def build_area_mapping(df: pd.DataFrame) -> dict[str, str]:
+    """Build subdivision -> Urban/Rural mapping (CL-004 default pending final confirmation)."""
+    if df.empty or "subdivision_clean" not in df.columns:
+        return {}
+    mapping: dict[str, str] = {}
+    for subdiv in df["subdivision_clean"].dropna().unique():
+        if subdiv == "Unallocated":
+            continue
+        mapping[subdiv] = "Rural" if subdiv in RURAL_MIXED_SUBDIVISIONS else "Urban"
+    return mapping
+
+
 def apply_subdivision_and_sla_rules(
     df: pd.DataFrame,
-    targets_df: pd.DataFrame,
     include_unallocated: bool,
 ) -> pd.DataFrame:
     if df.empty:
@@ -99,21 +110,7 @@ def apply_subdivision_and_sla_rules(
     if "subdivision_clean" in out.columns and not include_unallocated:
         out = out[out["subdivision_clean"].fillna("Unallocated") != "Unallocated"]
 
-    # Join targets if available; otherwise apply CL-004 / CL-005 classification
-    if not targets_df.empty and "subdivision_clean" in out.columns:
-        join_key = next(
-            (c for c in ("subdivision_clean", "SUBDIVISION", "subdivision") if c in targets_df.columns),
-            None,
-        )
-        if join_key:
-            out = out.merge(
-                targets_df,
-                left_on="subdivision_clean",
-                right_on=join_key,
-                how="left",
-            )
-
-    if "area_type" not in out.columns and "subdivision_clean" in out.columns:
+    if "subdivision_clean" in out.columns:
         out["area_type"] = out["subdivision_clean"].apply(
             lambda s: "Unallocated"
             if pd.isna(s) or s == "Unallocated"
@@ -129,17 +126,30 @@ def apply_subdivision_and_sla_rules(
     return out
 
 
-def compute_kpis(df: pd.DataFrame) -> dict[str, float | int | None]:
+def compute_kpis(
+    df: pd.DataFrame,
+    targets_df: pd.DataFrame,
+    area_by_subdivision: dict[str, str],
+) -> dict[str, float | int | None]:
     if df.empty:
         return {"volume": 0, "median_hrs": None, "p90_hrs": None, "open_backlog": 0, "sla_pct": None}
 
     if MEASURES_AVAILABLE:
+        has_targets = not targets_df.empty and {"NATURE", "URBAN_HRS", "RURAL_HRS"}.issubset(targets_df.columns)
+        sla_share = (
+            calculate_share_closed_within_allowed_time(df, targets_df, area_by_subdivision)
+            if has_targets and area_by_subdivision
+            else None
+        )
+        if sla_share is not None and sla_share <= 1.0:
+            sla_share *= 100.0
+
         return {
             "volume": calculate_volume(df),
             "median_hrs": calculate_median_time_to_close(df),
             "p90_hrs": calculate_p90_time_to_close(df),
             "open_backlog": calculate_open_backlog(df),
-            "sla_pct": calculate_share_closed_within_allowed_time(df),
+            "sla_pct": sla_share,
         }
 
     # Fallback calculation when measures.py is not yet on PYTHONPATH
@@ -165,7 +175,7 @@ def main() -> None:
     if not MEASURES_AVAILABLE:
         st.warning(
             "`measures.py` was not found in the Python path. Showing fallback calculations—"
-            "merge PR #6 (`measures.py`) into the project root to use the official team metrics."
+            "ensure `measures.py` from `main` is in the project root to use the official team metrics."
         )
 
     clean_df, rejects_df, dup_df = load_duckdb_data(DB_PATH)
@@ -203,7 +213,8 @@ def main() -> None:
     if selected_natures:
         filtered = filtered[filtered["nature_clean"].isin(selected_natures)]
 
-    filtered = apply_subdivision_and_sla_rules(filtered, targets_df, include_unallocated)
+    filtered = apply_subdivision_and_sla_rules(filtered, include_unallocated)
+    area_by_subdivision = build_area_mapping(filtered)
 
     has_batch_col = "is_batch_closed" in filtered.columns
     if batch_mode == "Exclude Batch-Closed" and has_batch_col:
@@ -224,7 +235,7 @@ def main() -> None:
     )
 
     with tab_sla:
-        kpis = compute_kpis(filtered_active)
+        kpis = compute_kpis(filtered_active, targets_df, area_by_subdivision)
         c1, c2, c3, c4, c5 = st.columns(5)
         c1.metric("Total Dockets", f"{kpis['volume']:,}")
         c2.metric("Median Time to Close", f"{kpis['median_hrs']:.2f} hrs" if kpis["median_hrs"] is not None else "N/A")
@@ -234,15 +245,24 @@ def main() -> None:
 
         if batch_mode == "Compare Both" and has_batch_col:
             st.subheader("CL-001 Sensitivity: Including vs. Excluding Batch-Closed Dockets")
-            incl_kpis = compute_kpis(filtered)
-            excl_kpis = compute_kpis(filtered[~filtered["is_batch_closed"].fillna(False)])
-            comp_df = pd.DataFrame([{"Cohort": "Including Batch-Closed", **incl_kpis}, {"Cohort": "Excluding Batch-Closed", **excl_kpis}])
+            incl_kpis = compute_kpis(filtered, targets_df, area_by_subdivision)
+            excl_kpis = compute_kpis(
+                filtered[~filtered["is_batch_closed"].fillna(False)],
+                targets_df,
+                area_by_subdivision,
+            )
+            comp_df = pd.DataFrame(
+                [
+                    {"Cohort": "Including Batch-Closed", **incl_kpis},
+                    {"Cohort": "Excluding Batch-Closed", **excl_kpis},
+                ]
+            )
             st.dataframe(comp_df, use_container_width=True)
 
         if "area_type" in filtered_active.columns:
             st.subheader("Performance by Area Classification")
             area_rows = [
-                {"Area Type": area, **compute_kpis(grp)}
+                {"Area Type": area, **compute_kpis(grp, targets_df, area_by_subdivision)}
                 for area, grp in filtered_active.groupby("area_type", dropna=False)
             ]
             st.dataframe(pd.DataFrame(area_rows), use_container_width=True)
