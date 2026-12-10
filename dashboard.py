@@ -33,7 +33,12 @@ except ImportError:
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("CIVICPULSE_DB_PATH", BASE_DIR / "civicpulse.duckdb"))
 RAW_DIR = Path(os.getenv("CIVICPULSE_RAW_DIR", BASE_DIR / "data"))
-TARGETS_PATH = Path(os.getenv("CIVICPULSE_TARGETS_PATH", RAW_DIR / "VUVL_dockets_targets.csv"))
+_DEFAULT_TARGETS = (
+    BASE_DIR / "VUVL_dockets_targets.csv"
+    if (BASE_DIR / "VUVL_dockets_targets.csv").exists()
+    else RAW_DIR / "VUVL_dockets_targets.csv"
+)
+TARGETS_PATH = Path(os.getenv("CIVICPULSE_TARGETS_PATH", _DEFAULT_TARGETS))
 RUN_LOG_PATH = BASE_DIR / "run_log.csv"
 REJECTS_SUMMARY_PATH = BASE_DIR / "rejects_summary.csv"
 
