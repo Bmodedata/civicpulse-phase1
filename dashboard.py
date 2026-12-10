@@ -1,0 +1,306 @@
+"""CivicPulse Phase 1 — VUVL Power Restoration & SLA Streamlit Dashboard (Week 3).
+
+Integrates `measures.py` (PR #6) with `civicpulse.duckdb` (`clean_dockets`,
+`rejects`, `duplicate_audit`), `VUVL_dockets_targets.csv`, `run_log.csv`, and
+`rejects_summary.csv`.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import duckdb
+import pandas as pd
+import streamlit as st
+
+try:
+    from measures import (
+        calculate_median_time_to_close,
+        calculate_open_backlog,
+        calculate_p90_time_to_close,
+        calculate_share_closed_within_allowed_time,
+        calculate_volume,
+    )
+
+    MEASURES_AVAILABLE = True
+except ImportError:
+    MEASURES_AVAILABLE = False
+
+# ---------------------------------------------------------------------------
+# Paths & Configuration (portable across environments)
+# ---------------------------------------------------------------------------
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = Path(os.getenv("CIVICPULSE_DB_PATH", BASE_DIR / "civicpulse.duckdb"))
+RAW_DIR = Path(os.getenv("CIVICPULSE_RAW_DIR", BASE_DIR / "data"))
+TARGETS_PATH = Path(os.getenv("CIVICPULSE_TARGETS_PATH", RAW_DIR / "VUVL_dockets_targets.csv"))
+RUN_LOG_PATH = BASE_DIR / "run_log.csv"
+REJECTS_SUMMARY_PATH = BASE_DIR / "rejects_summary.csv"
+
+# Client rule CL-004: Mixed subdivisions treated as Rural for SLA standards
+RURAL_MIXED_SUBDIVISIONS = {"Hingna", "Kamptee", "Butibori"}
+
+st.set_page_config(
+    page_title="CivicPulse Phase 1 | VUVL Restoration Dashboard",
+    page_icon="⚡",
+    layout="wide",
+)
+
+
+@st.cache_data(ttl=300)
+def load_duckdb_data(db_path: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    if not db_path.exists():
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        tables = {row[0] for row in con.execute("SHOW TABLES").fetchall()}
+        clean_df = (
+            con.execute("SELECT * FROM clean_dockets").fetchdf()
+            if "clean_dockets" in tables
+            else pd.DataFrame()
+        )
+        rejects_df = (
+            con.execute("SELECT * FROM rejects").fetchdf()
+            if "rejects" in tables
+            else pd.DataFrame()
+        )
+        dup_df = (
+            con.execute("SELECT * FROM duplicate_audit").fetchdf()
+            if "duplicate_audit" in tables
+            else pd.DataFrame()
+        )
+    finally:
+        con.close()
+
+    for col in ("logged_ts", "closed_ts"):
+        if col in clean_df.columns:
+            clean_df[col] = pd.to_datetime(clean_df[col], errors="coerce")
+
+    return clean_df, rejects_df, dup_df
+
+
+@st.cache_data(ttl=300)
+def load_csv_if_exists(path: Path) -> pd.DataFrame:
+    if path.exists():
+        return pd.read_csv(path)
+    return pd.DataFrame()
+
+
+def apply_subdivision_and_sla_rules(
+    df: pd.DataFrame,
+    targets_df: pd.DataFrame,
+    include_unallocated: bool,
+) -> pd.DataFrame:
+    if df.empty:
+        return df
+
+    out = df.copy()
+    if "subdivision_clean" in out.columns and not include_unallocated:
+        out = out[out["subdivision_clean"].fillna("Unallocated") != "Unallocated"]
+
+    # Join targets if available; otherwise apply CL-004 / CL-005 classification
+    if not targets_df.empty and "subdivision_clean" in out.columns:
+        join_key = next(
+            (c for c in ("subdivision_clean", "SUBDIVISION", "subdivision") if c in targets_df.columns),
+            None,
+        )
+        if join_key:
+            out = out.merge(
+                targets_df,
+                left_on="subdivision_clean",
+                right_on=join_key,
+                how="left",
+            )
+
+    if "area_type" not in out.columns and "subdivision_clean" in out.columns:
+        out["area_type"] = out["subdivision_clean"].apply(
+            lambda s: "Unallocated"
+            if pd.isna(s) or s == "Unallocated"
+            else ("Rural" if s in RURAL_MIXED_SUBDIVISIONS else "Urban / Pending Mapping")
+        )
+
+    # CL-005: Agricultural (AG) consumers always follow Rural SLA
+    cat_col = next((c for c in ("CONSUMER_CATEGORY", "consumer_category", "category") if c in out.columns), None)
+    if cat_col:
+        is_ag = out[cat_col].astype(str).str.upper().str.strip().eq("AG")
+        out.loc[is_ag, "area_type"] = "Rural"
+
+    return out
+
+
+def compute_kpis(df: pd.DataFrame) -> dict[str, float | int | None]:
+    if df.empty:
+        return {"volume": 0, "median_hrs": None, "p90_hrs": None, "open_backlog": 0, "sla_pct": None}
+
+    if MEASURES_AVAILABLE:
+        return {
+            "volume": calculate_volume(df),
+            "median_hrs": calculate_median_time_to_close(df),
+            "p90_hrs": calculate_p90_time_to_close(df),
+            "open_backlog": calculate_open_backlog(df),
+            "sla_pct": calculate_share_closed_within_allowed_time(df),
+        }
+
+    # Fallback calculation when measures.py is not yet on PYTHONPATH
+    closed = df.dropna(subset=["logged_ts", "closed_ts"]).copy()
+    closed["restore_hrs"] = (closed["closed_ts"] - closed["logged_ts"]).dt.total_seconds() / 3600.0
+    open_mask = df["closed_ts"].isna() if "closed_ts" in df.columns else pd.Series(False, index=df.index)
+    return {
+        "volume": int(len(df)),
+        "median_hrs": float(closed["restore_hrs"].median()) if not closed.empty else None,
+        "p90_hrs": float(closed["restore_hrs"].quantile(0.90)) if not closed.empty else None,
+        "open_backlog": int(open_mask.sum()),
+        "sla_pct": None,
+    }
+
+
+def main() -> None:
+    st.title("⚡ CivicPulse Phase 1 — VUVL Power Restoration Dashboard")
+    st.caption(
+        "Vidarbha Urja Vitaran Limited (Nagpur Region) · Nov 2025 – Oct 2026 · "
+        "Audit-safe restoration & SLA monitoring"
+    )
+
+    if not MEASURES_AVAILABLE:
+        st.warning(
+            "`measures.py` was not found in the Python path. Showing fallback calculations—"
+            "merge PR #6 (`measures.py`) into the project root to use the official team metrics."
+        )
+
+    clean_df, rejects_df, dup_df = load_duckdb_data(DB_PATH)
+    targets_df = load_csv_if_exists(TARGETS_PATH)
+    run_log_df = load_csv_if_exists(RUN_LOG_PATH)
+    rejects_summary_df = load_csv_if_exists(REJECTS_SUMMARY_PATH)
+
+    if clean_df.empty:
+        st.error(
+            f"No `clean_dockets` data found at `{DB_PATH}`. "
+            "Run `python load_month.py --all` first to populate `civicpulse.duckdb`."
+        )
+        st.stop()
+
+    # -----------------------------------------------------------------------
+    # Sidebar Filters
+    # -----------------------------------------------------------------------
+    st.sidebar.header("Dashboard Filters")
+    include_unallocated = st.sidebar.checkbox("Include 'Unallocated' subdivision", value=False)
+    batch_mode = st.sidebar.radio(
+        "Batch-closed dockets (CL-001: 08:00 / 16:00 / 00:00)",
+        options=["Compare Both", "Include Batch-Closed", "Exclude Batch-Closed"],
+        index=0,
+    )
+
+    subdivisions = sorted(clean_df["subdivision_clean"].dropna().unique().tolist())
+    selected_subdivs = st.sidebar.multiselect("Subdivisions", subdivisions, default=subdivisions)
+
+    natures = sorted(clean_df["nature_clean"].dropna().unique().tolist())
+    selected_natures = st.sidebar.multiselect("Complaint Nature", natures, default=natures)
+
+    filtered = clean_df.copy()
+    if selected_subdivs:
+        filtered = filtered[filtered["subdivision_clean"].isin(selected_subdivs)]
+    if selected_natures:
+        filtered = filtered[filtered["nature_clean"].isin(selected_natures)]
+
+    filtered = apply_subdivision_and_sla_rules(filtered, targets_df, include_unallocated)
+
+    has_batch_col = "is_batch_closed" in filtered.columns
+    if batch_mode == "Exclude Batch-Closed" and has_batch_col:
+        filtered_active = filtered[~filtered["is_batch_closed"].fillna(False)]
+    else:
+        filtered_active = filtered
+
+    # -----------------------------------------------------------------------
+    # Tabs
+    # -----------------------------------------------------------------------
+    tab_sla, tab_trends, tab_feeders, tab_audit = st.tabs(
+        [
+            "Urban vs. Rural SLA",
+            "Monthly Trends",
+            "Top Failing Feeders & Subdivisions",
+            "Data Quality & Audit",
+        ]
+    )
+
+    with tab_sla:
+        kpis = compute_kpis(filtered_active)
+        c1, c2, c3, c4, c5 = st.columns(5)
+        c1.metric("Total Dockets", f"{kpis['volume']:,}")
+        c2.metric("Median Time to Close", f"{kpis['median_hrs']:.2f} hrs" if kpis["median_hrs"] is not None else "N/A")
+        c3.metric("P90 Time to Close", f"{kpis['p90_hrs']:.2f} hrs" if kpis["p90_hrs"] is not None else "N/A")
+        c4.metric("Open Backlog", f"{kpis['open_backlog']:,}")
+        c5.metric("Within Allowed SLA", f"{kpis['sla_pct']:.1f}%" if kpis["sla_pct"] is not None else "Pending Targets")
+
+        if batch_mode == "Compare Both" and has_batch_col:
+            st.subheader("CL-001 Sensitivity: Including vs. Excluding Batch-Closed Dockets")
+            incl_kpis = compute_kpis(filtered)
+            excl_kpis = compute_kpis(filtered[~filtered["is_batch_closed"].fillna(False)])
+            comp_df = pd.DataFrame([{"Cohort": "Including Batch-Closed", **incl_kpis}, {"Cohort": "Excluding Batch-Closed", **excl_kpis}])
+            st.dataframe(comp_df, use_container_width=True)
+
+        if "area_type" in filtered_active.columns:
+            st.subheader("Performance by Area Classification")
+            area_rows = [
+                {"Area Type": area, **compute_kpis(grp)}
+                for area, grp in filtered_active.groupby("area_type", dropna=False)
+            ]
+            st.dataframe(pd.DataFrame(area_rows), use_container_width=True)
+
+    with tab_trends:
+        if "logged_ts" in filtered_active.columns:
+            trend_df = filtered_active.dropna(subset=["logged_ts"]).copy()
+            trend_df["month"] = trend_df["logged_ts"].dt.to_period("M").astype(str)
+            monthly = (
+                trend_df.groupby("month", as_index=False)
+                .agg(dockets=("DOCKET_NO", "count"))
+                .sort_values("month")
+            )
+            st.subheader("Monthly Complaint Volume")
+            st.line_chart(monthly.set_index("month")["dockets"])
+            st.dataframe(monthly, use_container_width=True)
+
+    with tab_feeders:
+        col_left, col_right = st.columns(2)
+        with col_left:
+            st.subheader("Dockets by Subdivision")
+            sub_counts = (
+                filtered_active.groupby("subdivision_clean", as_index=False)["DOCKET_NO"]
+                .count()
+                .rename(columns={"DOCKET_NO": "dockets"})
+                .sort_values("dockets", ascending=False)
+            )
+            st.bar_chart(sub_counts.set_index("subdivision_clean")["dockets"])
+
+        with col_right:
+            st.subheader("Top Failing Feeders")
+            feeder_col = next((c for c in ("FEEDER", "feeder_clean", "feeder") if c in filtered_active.columns), None)
+            if feeder_col:
+                feeder_counts = (
+                    filtered_active[filtered_active[feeder_col].notna() & (filtered_active[feeder_col] != "")]
+                    .groupby([feeder_col, "subdivision_clean"], as_index=False)["DOCKET_NO"]
+                    .count()
+                    .rename(columns={"DOCKET_NO": "dockets"})
+                    .sort_values("dockets", ascending=False)
+                    .head(15)
+                )
+                st.dataframe(feeder_counts, use_container_width=True)
+            else:
+                st.info("No feeder column found in `clean_dockets`.")
+
+    with tab_audit:
+        a1, a2, a3 = st.columns(3)
+        a1.metric("Clean Dockets", f"{len(clean_df):,}")
+        a2.metric("Rejects Rows", f"{len(rejects_df):,}")
+        a3.metric("Duplicate Audit Rows", f"{len(dup_df):,}")
+
+        if not run_log_df.empty:
+            st.subheader("Ingestion Run Log (`run_log.csv`)")
+            st.dataframe(run_log_df, use_container_width=True)
+        if not rejects_summary_df.empty:
+            st.subheader("Rejects Summary (`rejects_summary.csv`)")
+            st.dataframe(rejects_summary_df, use_container_width=True)
+
+
+if __name__ == "__main__":
+    main()
