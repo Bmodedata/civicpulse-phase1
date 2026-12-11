@@ -330,7 +330,12 @@ def process_file(
         corrections.append(merge_notes(inherited_notes.get(row["DOCKET_NO"], ""), ";".join(notes)))
     clean_df["correction_note"] = corrections
 
-    clean_df["is_batch_closed"] = clean_df["closed_ts"].dt.strftime("%H:%M:%S").isin(["08:00:00", "16:00:00", "00:00:00"])
+    clean_df["is_batch_closed"] = (
+    clean_df["nature_clean"].astype("string").str.strip().str.casefold().eq("no supply")
+    & clean_df["closed_ts"].dt.strftime("%H:%M:%S").isin(
+        ["08:00:00", "16:00:00", "00:00:00"]
+    )
+)
 
     # 8. Idempotent load: preserve prior months; only replace rows for this source_file
     if "clean_dockets" in tables:

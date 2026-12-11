@@ -197,57 +197,19 @@ Consequently, these exclusion rules cannot currently be applied or independently
 
 Review figures calculated from the current warehouse must therefore be described as warehouse-based figures, subject to this limitation. This does not change the agreed business definitions.
 
-## Reproducible review figures — Week 3 Step 4
+## Reproducible review figures ? Week 3 Step 4
 
-Source: `data/warehouse/clean_dockets.parquet`
-Saved queries: `sql/review_queries.sql`
-Timestamp basis: processed IST timestamps (`logged_ts` and `closed_ts`).
-Default dashboard filter: Unallocated subdivisions excluded.
+### 1. Scope and interpretation
 
-### Recorded figures
+The figures below were calculated from the existing
+`data/warehouse/clean_dockets.parquet` dataset using the reproducible
+queries in `sql/review_queries.sql`.
 
-| Measure | Including batch-closed | Excluding batch-closed |
-|---|---:|---:|
-| Volume | 29,240 | 26,954 |
-| Median time to close (hours) | 10.30 | 9.38 |
-| P90 time to close (hours) | 66.12 | 73.49 |
-| Open backlog | 2,465 | 2,465 |
+The dashboard excludes records classified as `UNALLOCATED`.
+The figures are therefore subject to the limitations of the available
+source data and provisional business rules.
 
-### SLA figures and sensitivity
-
-| Calculation | Including shift-change closures | Excluding shift-change closures |
-|---|---:|---:|
-| Current dashboard mapping | 56.97% | 60.12% |
-| AG rural-rule comparison | 59.65% | 62.62% |
-
-Shift-change closures are identified using exact IST closure times of 00:00, 08:00 and 16:00.
-
-### Reproduction and interpretation notes
-
-The five saved SQL sections execute successfully against the validated Parquet warehouse. The baseline figures reproduce the dashboard validation report:
-
-- Volume: 29,240.
-- Median time to close: 10.30 hours.
-- P90 time to close: 66.12 hours.
-- Open backlog: 2,465.
-- Current dashboard SLA: 56.97%.
-
-The AG rural-rule figures are sensitivity comparisons, not formally approved replacement dashboard figures. The complete subdivision classification and six SLA target approvals remain provisional.
-
-Batch-closure sensitivity figures are also recorded separately. Open backlog is unchanged between the two batch scenarios.
-
-The written docket-identity definition specifies docket number plus subdivision, whereas the current dashboard Volume calculation counts distinct docket numbers. This definition requires alignment before final approval.
-
-TEST, billing, new-connection and planned-shutdown exclusions remain unimplemented because the inspected warehouse fields do not reliably identify these categories. The recorded results must therefore be interpreted subject to the data-availability limitation documented above.
-
-## Reproducible review figures — Week 3 Step 4
-
-Source: `data/warehouse/clean_dockets.parquet`
-Saved queries: `sql/review_queries.sql`
-Timestamp basis: processed IST timestamps (`logged_ts` and `closed_ts`).
-Default dashboard filter: Unallocated subdivisions excluded.
-
-### Recorded figures
+### 2. Operational measure comparison
 
 | Measure | Including batch-closed | Excluding batch-closed |
 |---|---:|---:|
@@ -256,72 +218,71 @@ Default dashboard filter: Unallocated subdivisions excluded.
 | P90 time to close (hours) | 66.12 | 73.49 |
 | Open backlog | 2,465 | 2,465 |
 
-### SLA figures and sensitivity
+Volume is counted using distinct, nonblank `DOCKET_NO`.
+A comparison using distinct `DOCKET_NO` plus subdivision produced
+the same result: 29,240 with the current dashboard filters.
+No docket number was found across multiple subdivisions in the
+warehouse. The numerical comparison therefore shows no difference
+in this dataset, although formal confirmation of the intended
+business definition remains outstanding.
 
-| Calculation | Including shift-change closures | Excluding shift-change closures |
-|---|---:|---:|
-| Current dashboard mapping | 56.97% | 60.12% |
-| AG rural-rule comparison | 59.65% | 62.62% |
+### 3. SLA comparison: AG Rural override
 
-Shift-change closures are identified using exact IST closure times of 00:00, 08:00 and 16:00.
+The Python SLA calculation applies the AG Rural rule at individual
+docket level. AG consumers receive the Rural SLA regardless of
+their subdivision. The SQL comparison below evaluates the effect
+of this rule against the existing dashboard subdivision mapping.
 
-### Reproduction and interpretation notes
+| SLA rule | Shift-change treatment | Eligible records | Within target | SLA (%) |
+|---|---|---:|---:|---:|
+| Current dashboard mapping | Included | 26,775 | 15,254 | 56.97 |
+| Current dashboard mapping | Excluded | 24,498 | 14,730 | 60.13 |
+| AG Rural override | Included | 26,775 | 15,971 | 59.65 |
+| AG Rural override | Excluded | 24,498 | 15,343 | 62.63 |
 
-The five saved SQL sections execute successfully against the validated Parquet warehouse. The baseline figures reproduce the dashboard validation report:
+Applying the AG Rural override increases the SLA result by
+2.68 percentage points when shift-change closures are included
+and 2.50 percentage points when they are excluded.
 
-- Volume: 29,240.
-- Median time to close: 10.30 hours.
-- P90 time to close: 66.12 hours.
-- Open backlog: 2,465.
-- Current dashboard SLA: 56.97%.
+Shift-change closure sensitivity is restricted to No Supply
+dockets closed at exactly 00:00, 08:00 or 16:00 IST.
 
-The AG rural-rule figures are sensitivity comparisons, not formally approved replacement dashboard figures. The complete subdivision classification and six SLA target approvals remain provisional.
+**Important:** the shift-change sensitivity in the SQL is calculated
+directly from the closure time and nature. The existing Parquet
+warehouse has not yet been rebuilt to propagate the revised
+No Supply-only `is_batch_closed` flag. Consequently, the batch-
+exclusion figures in Sections 2 and 3 still use the stored
+warehouse flag and should be treated as existing-warehouse results,
+not as results from a fully refreshed warehouse.
 
-Batch-closure sensitivity figures are also recorded separately. Open backlog is unchanged between the two batch scenarios.
+### 4. Data limitations and outstanding approvals
 
-The written docket-identity definition specifies docket number plus subdivision, whereas the current dashboard Volume calculation counts distinct docket numbers. This definition requires alignment before final approval.
+- TEST, billing and new-connection records cannot be identified
+  reliably from the available warehouse fields. They have not been
+  silently excluded.
+- Planned-shutdown records cannot be identified reliably either.
+  Their treatment remains an outstanding data-definition issue.
+- The complete subdivision-to-area mapping remains provisional.
+  Hingna, Kamptee and Butibori are currently mapped as Rural.
+- The six SLA targets remain provisional pending formal client
+  approval.
+- The repository target file currently specifies Voltage targets
+  of 240 hours for Urban and 240 hours for Rural. These values have
+  not yet been verified against the original client-approved target
+  file.
+- The AG Rural override is implemented in the Python SLA calculation
+  and represented in the SQL comparison. Final acceptance of the
+  dashboard SLA still depends on client confirmation of the
+  outstanding mapping and target definitions.
 
-TEST, billing, new-connection and planned-shutdown exclusions remain unimplemented because the inspected warehouse fields do not reliably identify these categories. The recorded results must therefore be interpreted subject to the data-availability limitation documented above.
+### 5. Validation
 
-## Reproducible review figures — Week 3 Step 4
+The revised SQL review queries executed successfully against the
+existing Parquet warehouse.
 
-**Source:** `data/warehouse/clean_dockets.parquet`  
-**Saved queries:** `sql/review_queries.sql`  
-**Timestamp basis:** Processed IST timestamps (`logged_ts` and `closed_ts`).  
-**Default dashboard filter:** Unallocated subdivisions excluded.
+The Python test suite completed successfully, including regression
+tests for the AG Rural SLA override and the No Supply-only
+shift-change closure flag.
 
-### Recorded figures
-
-| Measure | Including batch-closed | Excluding batch-closed |
-|---|---:|---:|
-| Volume | 29,240 | 26,954 |
-| Median time to close (hours) | 10.30 | 9.38 |
-| P90 time to close (hours) | 66.12 | 73.49 |
-| Open backlog | 2,465 | 2,465 |
-
-### SLA figures and sensitivity
-
-| Calculation | Including shift-change closures | Excluding shift-change closures |
-|---|---:|---:|
-| Current dashboard mapping | 56.97% | 60.12% |
-| AG rural-rule comparison | 59.65% | 62.62% |
-
-Shift-change closures are identified using exact IST closure times of 00:00, 08:00 and 16:00.
-
-### Reproduction and interpretation notes
-
-The five saved SQL sections execute successfully against the validated Parquet warehouse. The baseline figures reproduce the dashboard validation report:
-
-- Volume: 29,240.
-- Median time to close: 10.30 hours.
-- P90 time to close: 66.12 hours.
-- Open backlog: 2,465.
-- Current dashboard SLA: 56.97%.
-
-The AG rural-rule figures are sensitivity comparisons, not formally approved replacement dashboard figures. The complete subdivision classification and six SLA target approvals remain provisional.
-
-Batch-closure sensitivity figures are also recorded separately. Open backlog is unchanged between the two batch scenarios.
-
-The written docket-identity definition specifies docket number plus subdivision, whereas the current dashboard Volume calculation counts distinct docket numbers. This definition requires alignment before final approval.
-
-TEST, billing, new-connection and planned-shutdown exclusions remain unimplemented because the inspected warehouse fields do not reliably identify these categories. The recorded results must therefore be interpreted subject to the data-availability limitation documented above.
+The results in this section should be interpreted alongside the
+outstanding data limitations and approval items above.

@@ -119,7 +119,28 @@ def test_calculate_share_closed_within_allowed_time(sample_dockets):
 
     assert result == pytest.approx(75.0)
 
+def test_ag_dockets_use_rural_sla_regardless_of_subdivision(sample_dockets):
+    """AG dockets must use the Rural SLA regardless of subdivision."""
+    data = sample_dockets.copy()
+    data["CONS_CAT"] = ["AG", "RESIDENTIAL", "RESIDENTIAL", "RESIDENTIAL", "AG"]
 
+    targets = pd.DataFrame([
+        {"NATURE": "NO SUPPLY", "URBAN_HRS": 4, "RURAL_HRS": 24},
+        {"NATURE": "VOLTAGE", "URBAN_HRS": 240, "RURAL_HRS": 240},
+    ])
+
+    area_mapping = {
+        "Urban Site": "urban",
+        "Rural Site": "rural",
+    }
+
+    result = calculate_share_closed_within_allowed_time(
+        data,
+        targets,
+        area_mapping,
+    )
+
+    assert result == pytest.approx(100.0)
 def test_compliance_rejects_missing_area_mapping(sample_dockets):
     """Compliance must not guess an unknown subdivision classification."""
     targets = pd.DataFrame([

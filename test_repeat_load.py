@@ -81,3 +81,60 @@ def test_repeat_load_idempotency(tmp_path):
 
     finally:
         con.close()
+def test_shift_change_flag_applies_only_to_no_supply(tmp_path):
+    csv_file = tmp_path / "shift_change_test.csv"
+    db_path = tmp_path / "shift_change_test.duckdb"
+
+    columns = [
+        "DOCKET_NO", "LOGGED_AT", "CLOSED_AT", "NATURE",
+        "SUBDIVISION", "STATUS", "MODE", "FEEDER", "CONS_CAT"
+    ]
+
+    rows = [
+        {
+            "DOCKET_NO": "SHIFT001",
+            "LOGGED_AT": "2025-11-01 07:00:00",
+            "CLOSED_AT": "2025-11-01 08:00:00",
+            "NATURE": "NO SUPPLY",
+            "SUBDIVISION": "KATOL",
+            "STATUS": "CLOSED",
+            "MODE": "App",
+            "FEEDER": "F-KAT-01",
+            "CONS_CAT": "DOMESTIC",
+        },
+        {
+            "DOCKET_NO": "SHIFT002",
+            "LOGGED_AT": "2025-11-01 07:00:00",
+            "CLOSED_AT": "2025-11-01 08:00:00",
+            "NATURE": "VOLTAGE",
+            "SUBDIVISION": "KATOL",
+            "STATUS": "CLOSED",
+            "MODE": "App",
+            "FEEDER": "F-KAT-01",
+            "CONS_CAT": "DOMESTIC",
+        },
+    ]
+
+    with csv_file.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    con = duckdb.connect(str(db_path))
+
+    try:
+        process_file(str(csv_file), con, record_run=False)
+
+        results = con.execute("""
+            SELECT DOCKET_NO, is_batch_closed
+            FROM clean_dockets
+            ORDER BY DOCKET_NO
+        """).fetchall()
+
+        assert results == [
+            ("SHIFT001", True),
+            ("SHIFT002", False),
+        ]
+
+    finally:
+        con.close()

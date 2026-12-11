@@ -8,12 +8,12 @@
 --    reliably from the available warehouse fields.
 -- 2. Planned shutdowns cannot be identified reliably either.
 -- 3. Subdivision classifications and SLA targets remain provisional.
--- 4. Dashboard Volume counts distinct DOCKET_NO. The written measure
---    definition specifies DOCKET_NO + subdivision; this difference
---    must be resolved before final approval.
--- 5. Shift-change closures are identified by exact IST times:
---    00:00, 08:00 and 16:00.
---
+-- 4. Volume is operationally counted using distinct nonblank DOCKET_NO.
+--    Comparison with distinct DOCKET_NO + subdivision produced the
+--    same result (29,240) in the currently filtered dataset.
+--    Formal business-definition confirmation remains outstanding.
+-- 5. Shift-change closure sensitivity applies only to No Supply
+--    dockets closed at exactly 00:00, 08:00 or 16:00 IST.
 -- Run each query section separately in DuckDB.
 
 -- ============================================================
@@ -161,7 +161,7 @@ WITH targets AS (
         UPPER(TRIM(NATURE)) AS nature_key,
         CAST(URBAN_HRS AS DOUBLE) AS urban_hrs,
         CAST(RURAL_HRS AS DOUBLE) AS rural_hrs
-    FROM read_csv_auto('VUVL_dockets_targets.csv', header = TRUE)
+    FROM read_csv_auto('data/raw/VUVL_dockets_targets.csv', header = TRUE)
 ),
 closed_records AS (
     SELECT
@@ -174,16 +174,16 @@ closed_records AS (
             ELSE 'URBAN'
         END AS dashboard_area,
         CASE
-            WHEN UPPER(TRIM(d.CONS_CAT)) = 'AG'
-              OR TRIM(d.subdivision_clean) IN
-                ('Hingna', 'Kamptee', 'Butibori')
-            THEN 'RURAL'
+            WHEN UPPER(TRIM(d.CONS_CAT)) = 'AG' THEN 'RURAL'
+            WHEN TRIM(d.subdivision_clean) IN
+                ('Hingna', 'Kamptee', 'Butibori') THEN 'RURAL'
             ELSE 'URBAN'
         END AS ag_rule_area,
         date_diff('second', d.logged_ts, d.closed_ts) / 3600.0
             AS hours_to_close,
         CASE
-            WHEN CAST(d.closed_ts AS TIME) IN (
+            WHEN LOWER(TRIM(d.nature_clean)) = 'no supply'
+             AND CAST(d.closed_ts AS TIME) IN (
                 TIME '00:00:00',
                 TIME '08:00:00',
                 TIME '16:00:00'

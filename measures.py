@@ -150,6 +150,25 @@ def calculate_share_closed_within_allowed_time(
     }
 
     records["_area"] = records["_subdivision"].map(area_lookup)
+    # CL-005: AG consumers always use the Rural SLA, regardless of subdivision.
+    cat_col = next(
+        (
+            col
+            for col in ("CONSUMER_CATEGORY", "consumer_category", "CONS_CAT", "category")
+            if col in records.columns
+        ),
+        None,
+    )
+
+    if cat_col:
+        is_ag = (
+            records[cat_col]
+            .astype("string")
+            .str.strip()
+            .str.upper()
+            .eq("AG")
+        )
+        records.loc[is_ag, "_area"] = "rural"
 
     missing_area_mask = (
         records["_area"].isna()
