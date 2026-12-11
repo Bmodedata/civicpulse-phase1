@@ -1,8 +1,8 @@
 """CivicPulse Phase 1 — VUVL Power Restoration & SLA Streamlit Dashboard (Week 3).
 
-Integrates `measures.py` (PR #6, merged on `main`) with `civicpulse.duckdb`
-(`clean_dockets`, `rejects`, `duplicate_audit`), `VUVL_dockets_targets.csv`,
-`run_log.csv`, and `rejects_summary.csv`.
+Integrates `measures.py` (PR #6, merged on `main`) with the shared Parquet
+(`clean_dockets.parquet`, `rejects.parquet`, and `run_log.parquet` from
+`data/warehouse`, plus `VUVL_dockets_targets.csv` and `rejects_summary.csv`.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ except ImportError:
 # Paths & Configuration (portable across environments)
 # ---------------------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = Path(os.getenv("CIVICPULSE_DB_PATH", BASE_DIR / "civicpulse.duckdb"))
+WAREHOUSE_DIR = Path(os.getenv("CIVICPULSE_WAREHOUSE_DIR", BASE_DIR / "data" / "warehouse"))
 RAW_DIR = Path(os.getenv("CIVICPULSE_RAW_DIR", BASE_DIR / "data"))
 _DEFAULT_TARGETS = (
     BASE_DIR / "VUVL_dockets_targets.csv"
@@ -39,7 +39,6 @@ _DEFAULT_TARGETS = (
     else RAW_DIR / "VUVL_dockets_targets.csv"
 )
 TARGETS_PATH = Path(os.getenv("CIVICPULSE_TARGETS_PATH", _DEFAULT_TARGETS))
-RUN_LOG_PATH = BASE_DIR / "run_log.csv"
 REJECTS_SUMMARY_PATH = BASE_DIR / "rejects_summary.csv"
 
 # Client rule CL-004: Mixed subdivisions treated as Rural for SLA standards
@@ -53,26 +52,35 @@ st.set_page_config(
 
 
 @st.cache_data(ttl=300)
-def load_duckdb_data(db_path: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    if not db_path.exists():
-        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+def load_parquet_data(
+    warehouse_dir: Path,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    clean_path = warehouse_dir / "clean_dockets.parquet"
+    rejects_path = warehouse_dir / "rejects.parquet"
+    run_log_path = warehouse_dir / "run_log.parquet"
 
-    con = duckdb.connect(str(db_path), read_only=True)
+    if not clean_path.exists():
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+
+    con = duckdb.connect()
     try:
-        tables = {row[0] for row in con.execute("SHOW TABLES").fetchall()}
-        clean_df = (
-            con.execute("SELECT * FROM clean_dockets").fetchdf()
-            if "clean_dockets" in tables
-            else pd.DataFrame()
-        )
+        clean_df = con.execute(
+            "SELECT * FROM read_parquet(?)", [str(clean_path)]
+        ).fetchdf()
+
         rejects_df = (
-            con.execute("SELECT * FROM rejects").fetchdf()
-            if "rejects" in tables
+            con.execute(
+                "SELECT * FROM read_parquet(?)", [str(rejects_path)]
+            ).fetchdf()
+            if rejects_path.exists()
             else pd.DataFrame()
         )
-        dup_df = (
-            con.execute("SELECT * FROM duplicate_audit").fetchdf()
-            if "duplicate_audit" in tables
+
+        run_log_df = (
+            con.execute(
+                "SELECT * FROM read_parquet(?)", [str(run_log_path)]
+            ).fetchdf()
+            if run_log_path.exists()
             else pd.DataFrame()
         )
     finally:
@@ -82,7 +90,10 @@ def load_duckdb_data(db_path: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.Data
         if col in clean_df.columns:
             clean_df[col] = pd.to_datetime(clean_df[col], errors="coerce")
 
-    return clean_df, rejects_df, dup_df
+    # No duplicate_audit Parquet export exists in the shared warehouse.
+    dup_df = pd.DataFrame()
+
+    return clean_df, rejects_df, dup_df, run_log_df
 
 
 @st.cache_data(ttl=300)
@@ -123,7 +134,7 @@ def apply_subdivision_and_sla_rules(
         )
 
     # CL-005: Agricultural (AG) consumers always follow Rural SLA
-    cat_col = next((c for c in ("CONSUMER_CATEGORY", "consumer_category", "category") if c in out.columns), None)
+    cat_col = next((c for c in ("CONSUMER_CATEGORY", "consumer_category", "CONS_CAT", "category") if c in out.columns), None)
     if cat_col:
         is_ag = out[cat_col].astype(str).str.upper().str.strip().eq("AG")
         out.loc[is_ag, "area_type"] = "Rural"
@@ -183,15 +194,14 @@ def main() -> None:
             "ensure `measures.py` from `main` is in the project root to use the official team metrics."
         )
 
-    clean_df, rejects_df, dup_df = load_duckdb_data(DB_PATH)
+    clean_df, rejects_df, dup_df, run_log_df = load_parquet_data(WAREHOUSE_DIR)
     targets_df = load_csv_if_exists(TARGETS_PATH)
-    run_log_df = load_csv_if_exists(RUN_LOG_PATH)
     rejects_summary_df = load_csv_if_exists(REJECTS_SUMMARY_PATH)
 
     if clean_df.empty:
         st.error(
-            f"No `clean_dockets` data found at `{DB_PATH}`. "
-            "Run `python load_month.py --all` first to populate `civicpulse.duckdb`."
+            f"No `clean_dockets.parquet` data found in `{WAREHOUSE_DIR}`. "
+            "Ensure the shared warehouse Parquet exports are present."
         )
         st.stop()
 
@@ -320,7 +330,7 @@ def main() -> None:
         a3.metric("Duplicate Audit Rows", f"{len(dup_df):,}")
 
         if not run_log_df.empty:
-            st.subheader("Ingestion Run Log (`run_log.csv`)")
+            st.subheader("Ingestion Run Log (`run_log.parquet`)")
             st.dataframe(run_log_df, use_container_width=True)
         if not rejects_summary_df.empty:
             st.subheader("Rejects Summary (`rejects_summary.csv`)")
