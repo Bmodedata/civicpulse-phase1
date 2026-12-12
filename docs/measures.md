@@ -211,12 +211,14 @@ source data and provisional business rules.
 
 ### 2. Operational measure comparison
 
+
 | Measure | Including batch-closed | Excluding batch-closed |
 |---|---:|---:|
-| Volume | 29,240 | 26,954 |
+| Volume | 29,240 | 26,963 |
 | Median time to close (hours) | 10.30 | 9.38 |
-| P90 time to close (hours) | 66.12 | 73.49 |
+| P90 time to close (hours) | 66.12 | 73.53 |
 | Open backlog | 2,465 | 2,465 |
+
 
 Volume is counted using distinct, nonblank `DOCKET_NO`.
 A comparison using distinct `DOCKET_NO` plus subdivision produced
@@ -247,13 +249,6 @@ and 2.50 percentage points when they are excluded.
 Shift-change closure sensitivity is restricted to No Supply
 dockets closed at exactly 00:00, 08:00 or 16:00 IST.
 
-**Important:** the shift-change sensitivity in the SQL is calculated
-directly from the closure time and nature. The existing Parquet
-warehouse has not yet been rebuilt to propagate the revised
-No Supply-only `is_batch_closed` flag. Consequently, the batch-
-exclusion figures in Sections 2 and 3 still use the stored
-warehouse flag and should be treated as existing-warehouse results,
-not as results from a fully refreshed warehouse.
 
 ### 4. Data limitations and outstanding approvals
 
@@ -277,12 +272,11 @@ not as results from a fully refreshed warehouse.
 
 ### 5. Validation
 
-The revised SQL review queries executed successfully against the
-existing Parquet warehouse.
 
-The Python test suite completed successfully, including regression
-tests for the AG Rural SLA override and the No Supply-only
-shift-change closure flag.
+The revised SQL review queries (Sections 1–5) executed successfully against the refreshed Parquet warehouse.
 
-The results in this section should be interpreted alongside the
-outstanding data limitations and approval items above.
+The warehouse was rebuilt using all 12 monthly raw CSV files. The refreshed `clean_dockets` table contains 30,475 records, with 6,043 rejected records and zero duplicate-audit records. The exported Parquet dataset contains 30,475 records and retains the validated 19-column schema.
+
+The Python test suite completed successfully, including regression tests for the AG Rural SLA override and the No Supply-only shift-change closure flag.
+
+The refreshed warehouse was committed and pushed to the GitHub repository. The results in this section should be interpreted alongside the outstanding data limitations and approval items above.
