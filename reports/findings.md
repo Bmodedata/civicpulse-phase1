@@ -26,7 +26,7 @@
 
 *Batch-closure sensitivity (`is_batch_closed = False`):* Excluding the `2,277` mapped shift-end batch-closed dockets (`26,963` total mapped; `24,498` closed), overall SLA compliance rises from **59.65%** to **62.63%** (**81.01%** Rural vs. **55.37%** Urban), while Rural P90 increases from **80.72** to **94.79** hours.
 
-![Chart 1: Urban vs. Rural SLA Compliance & P90 Restoration Hours](charts/01_urban_vs_rural_sla.png)
+![Chart 1: Urban vs. Rural SLA Compliance & P90 Restoration Hours](01_urban_vs_rural_sla.png)
 
 ### 2.2 Standards of Performance by Complaint Nature (Urban vs. Rural)
 
@@ -45,7 +45,7 @@
 | Street Light | Rural | 168 | 142 | 95 | 40 | 7 | 70.37% |
 | Street Light | Urban | 72 | 446 | 243 | 162 | 41 | 60.00% |
 
-![Chart 2: SLA Compliance & Restoration Duration by Complaint Nature](charts/02_category_performance.png)
+![Chart 2: SLA Compliance & Restoration Duration by Complaint Nature](02_category_performance.png)
 
 ---
 
@@ -74,9 +74,9 @@
 
 *Note:* An additional **1,235** `Unallocated` subdivision dockets exist in `clean_dockets.parquet` (`30,475` total clean rows) and are excluded from subdivision-level SLA scoring pending intake cleanup.
 
-![Chart 3: Subdivisions Ranked by Beyond-Standard Dockets](charts/03_subdivision_ranked.png)
+![Chart 3: Subdivisions Ranked by Beyond-Standard Dockets](03_subdivision_ranked.png)
 
-![Chart 4: Monthly Trend of Rural vs. Urban SLA Compliance](charts/04_monthly_trend.png)
+![Chart 4: Monthly Trend of Rural vs. Urban SLA Compliance](04_monthly_trend.png)
 
 ---
 
