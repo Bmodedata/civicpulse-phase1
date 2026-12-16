@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>VUVL Docket Performance Dashboard</title>
+<meta name="claude:search" content="Dashboard of VUVL electricity complaint dockets from Nov 2025 to Oct 2026. Shows complaint volume, SLA compliance against resolution targets, subdivision ranking and open backlog. Looks like a utility operations KPI report.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b2430;--mu:#5d6b7c;--ok:#1f8a5b;--bad:#c4453a;--ac:#2a5fd0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10151c;--card:#19212b;--tx:#e8edf3;--mu:#97a4b4;--ac:#6c9bff}}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px}
+h1{font-size:20px;margin:0 0 2px}.sub{color:var(--mu);margin:0 0 14px;font-size:13px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:12px}
+.card{background:var(--card);border-radius:10px;padding:14px;box-shadow:0 1px 3px #0002}
+.k{font-size:26px;font-weight:700}.l{color:var(--mu);font-size:12px}
+.two{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+h2{font-size:15px;margin:0 0 8px}.row{display:flex;align-items:center;gap:8px;margin:3px 0;font-size:12px}
+.row b{width:110px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{flex:1;background:#8883;border-radius:4px;height:14px;position:relative}.bar i{display:block;height:100%;border-radius:4px}
+.row span{width:44px;text-align:right}.note{font-size:12px;color:var(--mu);margin-top:8px}
+.cols{display:flex;align-items:flex-end;gap:4px;height:130px}.cols div{flex:1;text-align:center;font-size:10px;color:var(--mu)}
+.cols i{display:block;background:var(--ac);border-radius:3px 3px 0 0}
+</style></head><body>
+<h1>VUVL Docket Performance</h1><p class="sub">Nov 2025 – Oct 2026 · cleaned from 12 monthly extracts · SLA = closed within target hours</p>
+<div class="grid" id="kpi"></div>
+<div class="two">
+<div class="card"><h2>Monthly complaint volume</h2><div class="cols" id="vol"></div><p class="note">Volume more than doubles in Jul 2026 vs Mar 2026, led by No Supply.</p></div>
+<div class="card"><h2>SLA met by month (%)</h2><div id="mon"></div></div>
+<div class="card"><h2>SLA met by subdivision (%)</h2><div id="sub"></div><p class="note">Urban/rural split is an assumption – see report.</p></div>
+<div class="card"><h2>SLA met by complaint type (%)</h2><div id="nat"></div></div>
+</div>
+<script>
+const M={"cleaning_log": {"raw_rows": 36518, "after_test_removed": 36399, "after_dedupe": 35450, "unparsed_logged": 0, "negative_duration_rows": 303, "missing_subdivision": 1436, "sla_measurable_rows": 26775}, "total": 35450, "overall_sla": 66.7, "by_nature": {"LINE SNAPPED": {"n": 726, "sla": 65.7, "median_hrs": 5.9}, "METER": {"n": 2020, "sla": 78.4, "median_hrs": 74.4}, "NO SUPPLY": {"n": 19417, "sla": 61.4, "median_hrs": 7.5}, "STREET LIGHT": {"n": 540, "sla": 65.0, "median_hrs": 58.6}, "TRANSFORMER": {"n": 997, "sla": 62.9, "median_hrs": 20.5}, "VOLTAGE": {"n": 3075, "sla": 94.1, "median_hrs": 28.8}}, "by_area": {"RURAL": {"n": 11854, "sla": 70.1}, "URBAN": {"n": 14921, "sla": 64.1}}, "by_subdivision": {"BUTIBORI": {"n": 2695, "sla": 73.9}, "DHARAMPETH": {"n": 2211, "sla": 67.6}, "GANDHIBAGH": {"n": 1857, "sla": 58.9}, "HINGNA": {"n": 1947, "sla": 73.2}, "KAMPTEE": {"n": 1368, "sla": 81.2}, "KATOL": {"n": 1957, "sla": 65.9}, "MAHAL": {"n": 1771, "sla": 68.1}, "MANEWADA": {"n": 1439, "sla": 67.0}, "NANDANVAN": {"n": 1955, "sla": 66.1}, "SADAR": {"n": 1835, "sla": 61.8}, "SAONER": {"n": 1650, "sla": 75.5}, "SITABULDI": {"n": 1907, "sla": 68.5}, "TRIMURTI NAGAR": {"n": 1946, "sla": 54.9}, "UMRED": {"n": 2237, "sla": 55.5}}, "by_mode": {"APP": {"n": 6748, "sla": 66.5}, "CALL CENTRE": {"n": 6737, "sla": 67.2}, "MISSED CALL": {"n": 6683, "sla": 66.3}, "SUBDIVISION": {"n": 6607, "sla": 66.8}}, "by_month": {"2025-11": {"n": 1631, "sla": 70.2}, "2025-12": {"n": 1515, "sla": 69.6}, "2026-01": {"n": 1675, "sla": 70.3}, "2026-02": {"n": 1540, "sla": 69.0}, "2026-03": {"n": 1638, "sla": 71.2}, "2026-04": {"n": 1584, "sla": 68.4}, "2026-05": {"n": 1915, "sla": 69.6}, "2026-06": {"n": 2865, "sla": 61.5}, "2026-07": {"n": 4346, "sla": 60.9}, "2026-08": {"n": 3669, "sla": 69.1}, "2026-09": {"n": 2802, "sla": 63.8}, "2026-10": {"n": 1595, "sla": 69.8}}, "volume_month": {"2025-11": 2265, "2025-12": 2096, "2026-01": 2304, "2026-02": 2136, "2026-03": 2248, "2026-04": 2129, "2026-05": 2606, "2026-06": 3706, "2026-07": 5490, "2026-08": 4660, "2026-09": 3660, "2026-10": 2150}, "volume_nature": {"NO SUPPLY": 22220, "VOLTAGE": 3540, "BILLING": 3456, "METER": 2342, "NEW CONNECTION": 1262, "TRANSFORMER": 1148, "LINE SNAPPED": 854, "STREET LIGHT": 628}, "status": {"CLOSED": 32446, "OPEN": 1796, "IN PROGRESS": 1208}, "open_by_month": {"2025-11": 211, "2025-12": 184, "2026-01": 210, "2026-02": 211, "2026-03": 224, "2026-04": 190, "2026-05": 233, "2026-06": 298, "2026-07": 423, "2026-08": 346, "2026-09": 292, "2026-10": 182}, "asof": "2026-10-31 23:06:00", "open_older_than_30d": 2828, "closed_missing_date": 0, "spike_nature": {"NO SUPPLY": 3995, "BILLING": 404, "VOLTAGE": 373, "METER": 289, "TRANSFORMER": 135}, "spike_sub": {"BUTIBORI": 1117, "UMRED": 756, "HINGNA": 526, "KATOL": 427, "DHARAMPETH": 325}, "base_sub": {"DHARAMPETH": 206, "SITABULDI": 200, "MAHAL": 178, "BUTIBORI": 172, "NANDANVAN": 169}};
+const $=id=>document.getElementById(id), f=n=>n.toLocaleString("en-IN");
+const open=(M.status.OPEN||0)+(M.status["IN PROGRESS"]||0);
+$("kpi").innerHTML=[[f(M.total),"Dockets (cleaned)"],[M.overall_sla+"%","Closed within target"],[f(open),"Still open / in progress"],[f(M.open_older_than_30d),"Open > 30 days"]]
+ .map(([a,b])=>`<div class="card"><div class="k">${a}</div><div class="l">${b}</div></div>`).join("");
+const vm=M.volume_month,mx=Math.max(...Object.values(vm));
+$("vol").innerHTML=Object.entries(vm).map(([k,v])=>`<div><i style="height:${v/mx*100}px"></i>${k.slice(5)}</div>`).join("");
+function bars(id,obj,sort){let e=Object.entries(obj);if(sort)e.sort((a,b)=>a[1].sla-b[1].sla);
+$(id).innerHTML=e.map(([k,v])=>`<div class="row"><b title="${k}">${k}</b><div class="bar"><i style="width:${v.sla}%;background:${v.sla>=70?"var(--ok)":"var(--bad)"}"></i></div><span>${v.sla}%</span></div>`).join("")}
+bars("mon",M.by_month,false);bars("sub",M.by_subdivision,true);bars("nat",M.by_nature,true);
+</script></body></html>
