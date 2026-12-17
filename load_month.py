@@ -8,11 +8,13 @@ import duckdb
 
 # Portable paths with environment-variable overrides
 CODE_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = CODE_DIR.parent
-RAW_DIR = Path(os.getenv("CIVICPULSE_RAW_DIR", PROJECT_ROOT))
-DB_PATH = Path(os.getenv("CIVICPULSE_DB_PATH", PROJECT_ROOT / "civicpulse.duckdb"))
-LOG_PATH = CODE_DIR / "run_log.csv"
-REJECTS_SUMMARY_PATH = CODE_DIR / "rejects_summary.csv"
+PROJECT_ROOT = CODE_DIR
+RAW_DIR = Path(os.getenv("CIVICPULSE_RAW_DIR", CODE_DIR / "data" / "raw"))
+DB_PATH = Path(os.getenv("CIVICPULSE_DB_PATH", CODE_DIR / "civicpulse_12month.duckdb"))
+LOG_PATH = Path(os.getenv("CIVICPULSE_LOG_PATH", CODE_DIR / "run_log.csv"))
+REJECTS_SUMMARY_PATH = Path(
+    os.getenv("CIVICPULSE_REJECTS_SUMMARY_PATH", CODE_DIR / "rejects_summary.csv")
+)
 
 ASSIGNED_FILES = [
     "VUVL_dockets_2025_11.csv",
@@ -470,14 +472,14 @@ def main():
             f"duplicate_audit: {audit_total} | accounted_rows: {clean_total + rejects_total + audit_total}"
         )
 
-        con.execute(f"COPY run_log TO '{LOG_PATH}' (HEADER, DELIMITER ',')")
+        con.execute(f"COPY run_log TO '{LOG_PATH.as_posix()}' (HEADER, DELIMITER ',')")
         con.execute(f"""
             COPY (
                 SELECT source_file, reason_code, COUNT(*) AS row_count, MIN(DOCKET_NO) AS sample_docket
                 FROM rejects
                 GROUP BY source_file, reason_code
                 ORDER BY source_file, row_count DESC
-            ) TO '{REJECTS_SUMMARY_PATH}' (HEADER, DELIMITER ',')
+            ) TO '{REJECTS_SUMMARY_PATH.as_posix()}' (HEADER, DELIMITER ',')
         """)
     finally:
         con.close()
