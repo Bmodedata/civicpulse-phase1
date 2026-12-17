@@ -9,3 +9,6 @@ data/clean/
 
 # Local DuckDB databases
 *.duckdb
+
+# Temporary pipeline rebuild files
+.pipeline_staging/

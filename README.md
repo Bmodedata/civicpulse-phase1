@@ -5,10 +5,11 @@ Data Foundation and Service Analytics.
 
 ## Environment
 - Python 3.11+
-- DuckDB over Parquet (planned)
-- Polars / pandas (planned)
-- Streamlit (planned)
-- Docker
+- DuckDB for data loading and warehouse tables
+- Parquet for analytical warehouse exports
+- pandas for data processing
+- Streamlit for the interactive dashboard
+- Docker (deployment environment)
 
 ## Setup
 
@@ -25,7 +26,7 @@ Install dependencies:
 
     python pipeline.py
 
-The initial pipeline stub confirms that the project environment is ready.
+The pipeline rebuilds the 12-month dataset from the raw CSV sources, validates the database and Parquet outputs, checks for retained consumer names and contact values, runs the automated tests, and publishes validated outputs. Raw source files are not modified.
 
 ## Team Role Split & Responsibilities
 
@@ -67,3 +68,15 @@ The repository maintainer coordinates integration, reviews contributions, mainta
 - Source files remain unchanged.
 - Row counts reconcile at each ingestion stage.
 - All twelve monthly files can subsequently be loaded without duplicates.
+
+## Week 4 – Privacy Verification and Pipeline Rebuild
+
+The one-command rebuild is run with:
+
+    python pipeline.py
+
+The pipeline stages the monthly loads, rebuilds the warehouse and eight Parquet exports, validates expected row counts and privacy schemas, performs an exact-value check for consumer names and contact numbers, runs the automated tests, and publishes validated outputs.
+
+Latest verified rebuild: 36,518 source rows accounted for as 30,475 clean records and 6,043 rejects; all eight Parquet exports validated; 25 automated tests passed. The exact-value privacy check found no matching consumer names or contact numbers in the checked outputs. This check does not detect every possible partial, embedded, or transformed value.
+
+Raw source files remained unchanged. See [Week 4 privacy and rebuild validation](docs/week4-privacy-rebuild.md) for the detailed checks and results.
